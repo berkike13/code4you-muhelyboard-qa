@@ -24,6 +24,7 @@ test('A11Y-02: belépett alkalmazás automatikus WCAG-ellenőrzése', async ({pa
   const { violations } = await new AxeBuilder({page})
     .withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa'])
     .analyze();
+  if (violations.length) console.log('A11Y_DIAGNOSTIC:', JSON.stringify(violations.map(v => ({id:v.id, impact:v.impact, nodes:v.nodes.map(n => ({target:n.target, failureSummary:n.failureSummary, html:n.html}))}))));
   expect(ids(violations)).toEqual([]);
 });
 
