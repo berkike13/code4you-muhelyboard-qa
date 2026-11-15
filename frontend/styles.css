@@ -7,3 +7,6 @@ body { background: #f3f7fd; color: #15243b; }
 .task-card h3 { color: #13233d; overflow-wrap: anywhere; }
 .task-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .task-meta { font-size: .88rem; color: #475569; }
+
+/* WCAG AA: megfelelő szövegkontraszt a világos oldalsó háttéren is. */
+#logoutBtn { color: #344054; border-color: #64748b; }
