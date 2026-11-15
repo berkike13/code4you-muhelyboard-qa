@@ -1,0 +1,97 @@
+name: MuhelyBoard QA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: only-classroom-ci-mysql
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    env:
+      APP_ENV: test
+      DB_NAME: muhelyboard_test
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_USER: root
+      DB_PASSWORD: only-classroom-ci-mysql
+      CI: 'true'
+
+    steps:
+      - name: Projekt beolvasása
+        uses: actions/checkout@v7
+
+      - name: Node.js 24 és npm cache
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Függőségek reprodukálható telepítése
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund && npm ci --no-audit --no-fund
+
+      - name: A feloldott függőségverziók megőrzése
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-lock-for-review
+          path: package-lock.json
+          retention-days: 7
+
+      - name: Két oktatási adatbázis sémájának létrehozása
+        run: npm run db:setup
+
+      - name: Gyors alapellenőrzés
+        run: npm run check:core
+
+      - name: Unit tesztek
+        run: npm run test:unit
+
+      - name: API-integráció fake adattárral
+        run: npm run test:integration:mock
+
+      - name: API-integráció valódi MySQL-lel
+        run: npm run test:integration:db
+
+      - name: Biztonsági regresszió csak test DB-n
+        run: npm run test:security
+
+      - name: Chromium telepítése
+        run: npx playwright install --with-deps chromium
+
+      - name: UI és akadálymentesség – mockolt API-val
+        run: npm run test:ui:ci
+
+      - name: Valódi böngészős E2E – Express és MySQL
+        run: npm run test:e2e
+
+      - name: Hibakeresési riportok megőrzése
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: muhelyboard-qa-results
+          path: |
+            test-results/ui-artifacts/
+            test-results/ui-report/
+            test-results/e2e-artifacts/
+            test-results/e2e-report/
+          if-no-files-found: ignore
+          retention-days: 7

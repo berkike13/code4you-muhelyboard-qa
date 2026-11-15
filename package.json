@@ -1,0 +1,38 @@
+{
+  "name": "muhelyboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Code4You szoftvertesztelesi tanmuhely",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "node --watch backend/server.js",
+    "db:setup": "node tools/setup-db.js",
+    "db:seed": "node tools/seed-dev.js",
+    "check:core": "node tools/check-core.js",
+    "test:unit": "jest --runInBand tests/unit",
+    "test:unit:coverage": "jest --coverage --runInBand tests/unit",
+    "test:ui": "playwright test",
+    "test:e2e": "playwright test --config=playwright.e2e.config.cjs",
+    "test:security": "node tools/run-security-db.js",
+    "test:ui:ci": "playwright test tests/ui/board.ui.spec.js tests/ui/board.a11y.ui.spec.js",
+    "test:regression": "npm run check:core && npm run test:unit && npm run test:integration:mock && npm run test:integration:db && npm run test:security && npm run test:ui && npm run test:e2e",
+    "check:release": "node tools/check-release-evidence.js",
+    "test:integration:mock": "jest --config jest.integration.mock.config.cjs --runInBand",
+    "test:integration:db": "node tools/run-test-db.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.0",
+    "express": "^5.1.0",
+    "mysql2": "^3.14.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.65.1",
+    "jest": "^30.0.0",
+    "supertest": "^7.1.0"
+  }
+}
