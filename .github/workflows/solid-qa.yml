@@ -3,7 +3,11 @@ name: SOLID workshop QA (.NET 8)
 on:
   push:
     branches:
+      - main
       - qa/solid-rework-20261117
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
