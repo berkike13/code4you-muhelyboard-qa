@@ -1,0 +1,33 @@
+name: SOLID workshop QA (.NET 8)
+
+on:
+  push:
+    branches:
+      - qa/solid-rework-20261117
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dotnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: solid-qa
+    steps:
+      - name: Checkout private QA repository
+        uses: actions/checkout@v4
+      - name: Install .NET SDK 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore NUnit dependencies
+        run: dotnet restore SolidMuhely.Tests/SolidMuhely.Tests.csproj
+      - name: Build production and test code
+        run: dotnet build SolidMuhely.Tests/SolidMuhely.Tests.csproj --no-restore --configuration Release
+      - name: Execute 13 NUnit checks
+        run: dotnet test SolidMuhely.Tests/SolidMuhely.Tests.csproj --no-build --configuration Release --logger "console;verbosity=normal"
+      - name: Run student console application
+        run: dotnet run --project SolidMuhely/SolidMuhely.csproj --configuration Release --no-build
