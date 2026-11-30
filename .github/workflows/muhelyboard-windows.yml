@@ -1,0 +1,137 @@
+name: MuhelyBoard Windows portable package
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - windows-package/**
+      - .github/workflows/muhelyboard-windows.yml
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: classroom-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Extract original L04 project
+        run: |
+          node -e "const fs=require('fs'),p=require('path');for(const [n,s] of Object.entries(require('./windows-package/source-files.json'))){const f=p.join('MuhelyBoard',n);fs.mkdirSync(p.dirname(f),{recursive:true});fs.writeFileSync(f,s)}"
+      - name: Real database and application smoke
+        working-directory: MuhelyBoard
+        env:
+          DB_PASSWORD: classroom-ci-only
+        run: |
+          npm install --no-audit --no-fund
+          cp .env.example .env
+          npm run db:setup
+          npm run db:seed
+          npm run check:core
+          cp ../windows-package/smoke.cjs ./smoke.cjs
+          node smoke.cjs
+  windows-package:
+    runs-on: windows-latest
+    needs: smoke
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Extract source project
+        shell: cmd
+        run: node -e "const fs=require('fs'),p=require('path');for(const [n,s] of Object.entries(require('./windows-package/source-files.json'))){const f=p.join('MuhelyBoard',n);fs.mkdirSync(p.dirname(f),{recursive:true});fs.writeFileSync(f,s)}"
+      - name: Download verified portable Node distribution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $v=(node --version).Trim()
+          $filename="node-$v-win-x64.zip"
+          $url="https://nodejs.org/dist/$v"
+          Invoke-WebRequest "$url/SHASUMS256.txt" -OutFile "$env:RUNNER_TEMP/SHASUMS256.txt"
+          Invoke-WebRequest "$url/$filename" -OutFile "$env:RUNNER_TEMP/$filename"
+          $line=Get-Content "$env:RUNNER_TEMP/SHASUMS256.txt" | Where-Object { $_ -match (" " + [regex]::Escape($filename) + '$') }
+          if (-not $line) {throw 'Node checksum not found'}
+          $expected=($line -split '\s+')[0]
+          if ((Get-FileHash "$env:RUNNER_TEMP/$filename" -Algorithm SHA256).Hash -ine $expected) {throw 'Node SHA256 mismatch'}
+          Expand-Archive "$env:RUNNER_TEMP/$filename" "$env:RUNNER_TEMP/node-portable" -Force
+          New-Item -ItemType Directory -Force MuhelyBoard/runtime | Out-Null
+          Move-Item "$env:RUNNER_TEMP/node-portable/node-$v-win-x64" MuhelyBoard/runtime/node
+      - name: Install dependencies and verify offline reinstall with CMD
+        shell: cmd
+        working-directory: MuhelyBoard
+        run: |
+          call terminal.cmd
+          set "npm_config_cache=%RUNNER_TEMP%\muhelyboard-npm-cache"
+          call npm.cmd install --no-audit --no-fund || exit /b 1
+          call npm.cmd ci --offline --no-audit --no-fund || exit /b 1
+          call npm.cmd ls --depth=0 || exit /b 1
+          call npm.cmd run check:core || exit /b 1
+          for /r backend %%f in (*.js) do node --check "%%f" || exit /b 1
+          for /r tools %%f in (*.js) do node --check "%%f" || exit /b 1
+          node --check frontend/app.js || exit /b 1
+      - name: Bundle matching Chromium and verify it starts
+        working-directory: MuhelyBoard
+        shell: cmd
+        run: |
+          call terminal.cmd
+          set "PLAYWRIGHT_BROWSERS_PATH=%CD%\runtime\playwright-browsers"
+          call npx.cmd --no-install playwright install chromium || exit /b 1
+          node -e "(async()=>{const b=await require('@playwright/test').chromium.launch();try{const p=await b.newPage();await p.setContent('<title>C4Y</title>');if(await p.title()!=='C4Y')throw Error('Chromium smoke FAIL')}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})" || exit /b 1
+      - name: Bundle portable Git and k6
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $out="$env:RUNNER_TEMP/tools"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          gh release download --repo git-for-windows/git --pattern 'PortableGit-*-64-bit.7z.exe' --dir $out
+          if ($LASTEXITCODE -ne 0) {throw 'PortableGit download failed'}
+          $git=(Get-ChildItem "$out/PortableGit-*-64-bit.7z.exe").FullName
+          & 7z x $git "-o$PWD/MuhelyBoard/runtime/git" -y
+          if ($LASTEXITCODE -ne 0) {throw 'PortableGit extract failed'}
+          gh release download --repo grafana/k6 --pattern 'k6-v*-windows-amd64.zip' --dir $out
+          if ($LASTEXITCODE -ne 0) {throw 'k6 download failed'}
+          $zip=(Get-ChildItem "$out/k6-v*-windows-amd64.zip").FullName
+          Expand-Archive $zip "$out/k6"
+          $exe=Get-ChildItem "$out/k6" -Recurse -Filter k6.exe | Select-Object -First 1
+          if (-not $exe) {throw 'k6.exe missing'}
+          New-Item -ItemType Directory -Force MuhelyBoard/runtime/k6 | Out-Null
+          Copy-Item $exe.FullName MuhelyBoard/runtime/k6/k6.exe
+          & ./MuhelyBoard/runtime/git/cmd/git.exe --version
+          if ($LASTEXITCODE -ne 0) {throw 'Git smoke failed'}
+          & ./MuhelyBoard/runtime/k6/k6.exe version
+          if ($LASTEXITCODE -ne 0) {throw 'k6 smoke failed'}
+      - name: Final package evidence
+        shell: cmd
+        working-directory: MuhelyBoard
+        run: |
+          call terminal.cmd
+          node --version || exit /b 1
+          call npm.cmd run check:core || exit /b 1
+          git --version || exit /b 1
+          k6 version || exit /b 1
+          echo Windows CMD Node npm offline reinstall Chromium Git k6 checks PASS.> QA-OK.txt
+          echo Real MySQL HTTP smoke PASS in separate Linux job.>> QA-OK.txt
+          echo Laragon school PC still requires local smoke.>> QA-OK.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MuhelyBoard-Windows-x64
+          path: MuhelyBoard/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
