@@ -95,8 +95,28 @@ jobs:
           node lesson-qa/apply.cjs L15
           cd lesson-project
           npm run test:security
-      - name: L16 performance source
-        run: node lesson-qa/apply.cjs L16
+      - name: Install official k6 runner
+        uses: grafana/setup-k6-action@v1
+      - name: L16 performance against isolated local test database
+        env:
+          APP_ENV: test
+          DB_NAME: muhelyboard_test
+          PORT: '4175'
+          PERF_PASSWORD: ONLY-TEST-2026-Strong-Password
+        run: |
+          node lesson-qa/apply.cjs L16
+          cd lesson-project
+          node tools/prepare-perf-db.js
+          node backend/server.js > perf-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:4175/api/health; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:4175/api/health
+          k6 run tests/performance/board.smoke.js
+          k6 run tests/performance/board.load.js
       - name: L17 regression
         run: |
           node lesson-qa/apply.cjs L17
