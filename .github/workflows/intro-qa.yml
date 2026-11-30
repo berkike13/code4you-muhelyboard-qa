@@ -1,0 +1,67 @@
+name: Beginner example QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - intro-qa/**
+      - .github/workflows/intro-qa.yml
+permissions:
+  contents: read
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Prepare base package
+        run: |
+          node lesson-qa/apply.cjs L04
+          cd lesson-project
+          npm install --no-audit --no-fund
+      - name: L05 one test
+        run: |
+          node lesson-qa/apply.cjs L05
+          mv lesson-project/tests/unit/auth.test.js lesson-project/auth.test.backup
+          node intro-qa/example.cjs unit1 tests/unit/domain.test.js
+          cd lesson-project
+          npm run test:unit
+      - name: L05 three tests
+        run: |
+          node intro-qa/example.cjs unit1+unit2 tests/unit/domain.test.js
+          cd lesson-project
+          npm run test:unit
+      - name: L05 seven tests
+        run: |
+          node intro-qa/example.cjs unit1+unit2+unit3 tests/unit/domain.test.js
+          cd lesson-project
+          npm run test:unit
+      - name: L06 introductory mock
+        run: |
+          node lesson-qa/apply.cjs L05
+          node lesson-qa/apply.cjs L06
+          node intro-qa/example.cjs mock tests/unit/taskCreation.test.js
+          cd lesson-project
+          npm run test:unit
+      - name: L08 introductory HTTP test
+        run: |
+          node lesson-qa/apply.cjs L06
+          node lesson-qa/apply.cjs L07
+          node lesson-qa/apply.cjs L08
+          node intro-qa/example.cjs http tests/integration/api.mock.test.js
+          cd lesson-project
+          npm run test:integration:mock
+      - name: L11 first browser test
+        run: |
+          node lesson-qa/apply.cjs L11
+          node intro-qa/example.cjs ui1 tests/ui/board.ui.spec.js
+          cd lesson-project
+          npx playwright install --with-deps chromium
+          npm run test:ui
+      - name: L11 two browser tests
+        run: |
+          node intro-qa/example.cjs ui1+ui2 tests/ui/board.ui.spec.js
+          cd lesson-project
+          npm run test:ui
