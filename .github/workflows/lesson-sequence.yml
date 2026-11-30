@@ -1,0 +1,121 @@
+name: Published lesson sequence QA
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - lesson-qa/**
+      - .github/workflows/lesson-sequence.yml
+permissions:
+  contents: read
+jobs:
+  lessons:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: classroom-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_USER: root
+      DB_PASSWORD: classroom-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: L04 baseline
+        run: |
+          node lesson-qa/apply.cjs L04
+          cd lesson-project
+          cp .env.example .env
+          npm install --no-audit --no-fund
+          npm run db:setup
+          npm run db:seed
+          npm run check:core
+      - name: L05 unit
+        run: |
+          node lesson-qa/apply.cjs L05
+          cd lesson-project
+          npm run test:unit
+          npm run test:unit:coverage
+      - name: L06 mocks
+        run: |
+          node lesson-qa/apply.cjs L06
+          cd lesson-project
+          npm run test:unit
+          npm run test:unit:coverage
+      - name: L07 sorting
+        run: |
+          node lesson-qa/apply.cjs L07
+          cd lesson-project
+          npm run test:unit
+      - name: L08 mock HTTP
+        run: |
+          node lesson-qa/apply.cjs L08
+          cd lesson-project
+          npm run check:core
+          npm run test:integration:mock
+      - name: L09 real database
+        run: |
+          node lesson-qa/apply.cjs L09
+          cd lesson-project
+          npm run test:integration:db
+      - name: L10 manual documentation
+        run: node lesson-qa/apply.cjs L10
+      - name: L11 UI
+        run: |
+          node lesson-qa/apply.cjs L11
+          cd lesson-project
+          npx playwright install --with-deps chromium
+          npm run test:ui
+      - name: L12 baseline and accessibility
+        run: |
+          node lesson-qa/apply.cjs L12
+          cd lesson-project
+          npx playwright test tests/ui/board.visual.ui.spec.js --update-snapshots
+          npm run test:ui
+      - name: L13 real E2E
+        run: |
+          node lesson-qa/apply.cjs L13
+          cd lesson-project
+          npm run test:e2e
+      - name: L14 UAT documentation
+        run: node lesson-qa/apply.cjs L14
+      - name: L15 security
+        run: |
+          node lesson-qa/apply.cjs L15
+          cd lesson-project
+          npm run test:security
+      - name: L16 performance source
+        run: node lesson-qa/apply.cjs L16
+      - name: L17 regression
+        run: |
+          node lesson-qa/apply.cjs L17
+          cd lesson-project
+          npm run test:regression
+      - name: L18 expected blocked release
+        run: |
+          node lesson-qa/apply.cjs L18
+          cd lesson-project
+          if npm run check:release; then
+            echo "Empty evidence must not pass"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lesson-sequence-evidence
+          path: |
+            lesson-project/test-results/
+            lesson-project/coverage/
+            lesson-project/package-lock.json
+          if-no-files-found: ignore
